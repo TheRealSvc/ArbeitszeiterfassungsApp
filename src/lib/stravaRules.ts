@@ -54,3 +54,26 @@ export function applyStravaRules(acts: StravaActivity[], existing: MonthData): M
   }
   return out
 }
+
+/** Human-readable reason per cycling ride, for the sync message. */
+export function explainRides(acts: StravaActivity[], existing: MonthData): string[] {
+  const out: string[] = []
+  for (const a of acts) {
+    if (!CYCLING.has(a.sport_type ?? a.type ?? '')) continue
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(a.start_date_local)
+    if (!m) continue
+    const [y, mo, d, h, mi] = m.slice(1).map(Number)
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    const wd = new Date(Date.UTC(y, mo - 1, d)).getUTCDay()
+    const s = h * 60 + mi, e = s + Math.round(a.elapsed_time / 60)
+    const cur = existing[dateKey(y, mo - 1, d)]
+    let why: string
+    if (wd === 0 || wd === 6) why = 'weekend'
+    else if (cur?.absence || cur?.homeOffice) why = 'day is absence/home office'
+    else if (e >= RULES.morningFrom && e <= RULES.morningTo) why = cur?.start ? `start already set (${cur.start})` : `-> start ${hhmm(e)}`
+    else if (s >= RULES.eveningFrom && s <= RULES.eveningTo) why = cur?.end ? `end already set (${cur.end})` : `-> end ${hhmm(s)}`
+    else why = 'outside time windows'
+    out.push(`${pad(d)}.${pad(mo)} ${names[wd]} ${hhmm(s)}-${hhmm(e % 1440)}: ${why}`)
+  }
+  return out
+}

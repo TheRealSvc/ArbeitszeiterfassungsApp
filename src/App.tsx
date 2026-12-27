@@ -3,7 +3,7 @@ import { buildTimesheet, exportFileName, MONTHS } from './lib/exportXlsx'
 import { saveAndShare } from './lib/share'
 import { connectStrava, disconnectStrava, fetchMonthActivities, isConnected, loadStravaConfig, saveStravaConfig, type StravaConfig } from './lib/strava'
 import { clearGarminToken, fetchGarminMonth, loadGarminKey, saveGarminKey } from './lib/garmin'
-import { applyStravaRules, type StravaActivity } from './lib/stravaRules'
+import { applyStravaRules, explainRides, type StravaActivity } from './lib/stravaRules'
 import { loadMonth, loadSettings, saveMonth, saveSettings } from './lib/storage'
 import { breakMinutes, dateKey, daysInMonth, fmtHM, netMinutes, nowHHmm, todayKey } from './lib/time'
 import { ABSENCES, emptyDay, MAX_BREAKS, type Absence, type DayEntry, type MonthData, type Settings } from './lib/types'
@@ -78,10 +78,12 @@ export default function App() {
         info.push(`Garmin: ${g.total} activities, ${g.acts.length} cycling${g.total ? ` (types: ${g.types.join(', ')})` : ''}`)
       } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
       if (errors.length && !acts.length) throw new Error(errors.join('; '))
-      const changes = applyStravaRules(acts, await loadMonth(year, month))
+      const existingMonth = await loadMonth(year, month)
+      const changes = applyStravaRules(acts, existingMonth)
+      const why = explainRides(acts, existingMonth).slice(0, 10)
       const n = Object.keys(changes).length
       if (n) setData(prev => { const next = { ...prev, ...changes }; saveMonth(year, month, next); return next })
-      setMsg(silent ? '' : [n ? `Updated ${n} day(s)` : 'Nothing new', ...info, ...errors].join(' | '))
+      setMsg(silent ? '' : [[n ? `Updated ${n} day(s)` : 'Nothing new', ...info, ...errors].join(' | '), ...why].join('\n'))
     } catch (err) {
       if (!silent) setMsg(`Sync failed: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -111,7 +113,7 @@ export default function App() {
           : <MonthView year={year} month={month} data={data} onEdit={setEditing} onSync={() => syncStrava(false)} />}
       </main>
 
-      {msg && <div className="bg-amber-100 px-3 py-2 text-sm">{msg}</div>}
+      {msg && <div className="whitespace-pre-line bg-amber-100 px-3 py-2 text-sm">{msg}</div>}
       <footer className="flex gap-2 border-t bg-white p-2 pb-[max(env(safe-area-inset-bottom),8px)]">
         <button className={`${btn} flex-1 ${tab === 'today' ? 'bg-slate-800 text-white' : 'bg-gray-200'}`} onClick={() => setTab('today')}>Today</button>
         <button className={`${btn} flex-1 ${tab === 'month' ? 'bg-slate-800 text-white' : 'bg-gray-200'}`} onClick={() => setTab('month')}>Month</button>
