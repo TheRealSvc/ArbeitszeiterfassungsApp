@@ -44,3 +44,13 @@ describe('home office / absences', () => {
     expect(applyStravaRules(acts, ex)).toEqual({})
   })
 })
+
+describe('breaks and other fields are never touched', () => {
+  it('only start/end change; breaks, comment and others stay identical', () => {
+    const breaks = [{ start: '12:00', end: '12:30' }, { start: '15:00', end: '' }]
+    const ex = { '2026-12-01': { ...emptyDay('2026-12-01'), breaks, comment: 'x' } }
+    const r = applyStravaRules([ride('2026-12-01T07:50', 25), ride('2026-12-01T17:10', 30)], ex)
+    expect(r['2026-12-01']).toEqual({ ...ex['2026-12-01'], start: '08:15', end: '17:10' })
+    expect(r['2026-12-01'].breaks).toEqual([{ start: '12:00', end: '12:30' }, { start: '15:00', end: '' }])
+  })
+})
