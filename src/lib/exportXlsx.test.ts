@@ -38,3 +38,12 @@ describe('buildTimesheet', () => {
     expect(z.file('xl/calcChain.xml')).toBeNull()
   })
 })
+
+import { monthStats } from './time'
+describe('monthStats', () => {
+  it('averages over worked days and finds the longest day', () => {
+    const d = (date: string, start: string, end: string) => ({ ...emptyDay(date), start, end })
+    const s = monthStats([d('2026-02-02', '08:00', '16:00'), d('2026-02-03', '08:00', '18:00'), emptyDay('2026-02-04')])
+    expect(s).toMatchObject({ days: 2, total: 1080, avg: 540, max: 600, maxDate: '2026-02-03' })
+  })
+})

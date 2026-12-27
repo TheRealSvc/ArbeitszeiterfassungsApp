@@ -5,7 +5,7 @@ import { connectStrava, disconnectStrava, fetchMonthActivities, isConnected, loa
 import { clearGarminToken, fetchGarminMonth, loadGarminKey, saveGarminKey } from './lib/garmin'
 import { applyStravaRules, explainRides, type StravaActivity } from './lib/stravaRules'
 import { loadMonth, loadSettings, saveMonth, saveSettings } from './lib/storage'
-import { breakMinutes, dateKey, daysInMonth, fmtHM, netMinutes, nowHHmm, todayKey } from './lib/time'
+import { breakMinutes, dateKey, daysInMonth, fmtHM, monthStats, netMinutes, nowHHmm, todayKey } from './lib/time'
 import { ABSENCES, emptyDay, MAX_BREAKS, type Absence, type DayEntry, type MonthData, type Settings } from './lib/types'
 
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -39,8 +39,7 @@ export default function App() {
     })
   }, [year, month])
 
-  const total = useMemo(
-    () => Object.values(data).reduce((s, e) => s + (netMinutes(e) ?? 0), 0), [data])
+  const stats = useMemo(() => monthStats(Object.values(data)), [data])
 
   const shift = (d: number) => {
     const m = month + d
@@ -124,7 +123,10 @@ export default function App() {
         <button className="px-3 py-1 text-xl" onClick={() => shift(-1)}>‹</button>
         <div className="text-center">
           <div className="text-lg font-bold">{MONTHS[month]} {year}</div>
-          <div className="text-xs opacity-80">Total net: {fmtHM(total)} h</div>
+          <div className="text-xs opacity-80">Total net: {fmtHM(stats.total)} h</div>
+          <div className="text-xs opacity-80">
+            Ø {fmtHM(stats.avg)} h/day · Max {fmtHM(stats.max)} h{stats.maxDate ? ` (${stats.maxDate.slice(8)}.)` : ''} · {stats.days} days
+          </div>
         </div>
         <div className="flex">
           <button className="px-3 py-1 text-xl" onClick={() => shift(1)}>›</button>

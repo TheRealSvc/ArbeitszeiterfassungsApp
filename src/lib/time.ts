@@ -40,3 +40,15 @@ export const pad = (n: number) => String(n).padStart(2, '0')
 export const dateKey = (y: number, m0: number, d: number) => `${y}-${pad(m0 + 1)}-${pad(d)}`
 export const daysInMonth = (y: number, m0: number) => new Date(y, m0 + 1, 0).getDate()
 export const todayKey = (d = new Date()) => dateKey(d.getFullYear(), d.getMonth(), d.getDate())
+
+/** Net-hours statistics over the days of a month that have a complete work time. */
+export function monthStats(entries: DayEntry[]): { days: number; total: number; avg: number; max: number; maxDate: string } {
+  let days = 0, total = 0, max = 0, maxDate = ''
+  for (const e of entries) {
+    const n = netMinutes(e)
+    if (n === null || n <= 0) continue
+    days++; total += n
+    if (n > max) { max = n; maxDate = e.date }
+  }
+  return { days, total, avg: days ? Math.round(total / days) : 0, max, maxDate }
+}
