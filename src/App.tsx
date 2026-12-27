@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { buildTimesheet, exportFileName, MONTHS } from './lib/exportXlsx'
 import { saveAndShare } from './lib/share'
 import { connectStrava, disconnectStrava, fetchMonthActivities, isConnected, loadStravaConfig, saveStravaConfig, type StravaConfig } from './lib/strava'
-import { applyStravaRules } from './lib/stravaRules'
+import { clearGarminToken, fetchGarminMonth, loadGarminKey, saveGarminKey } from './lib/garmin'
+import { applyStravaRules, type StravaActivity } from './lib/stravaRules'
 import { loadMonth, loadSettings, saveMonth, saveSettings } from './lib/storage'
 import { breakMinutes, dateKey, daysInMonth, fmtHM, netMinutes, nowHHmm, todayKey } from './lib/time'
 import { ABSENCES, emptyDay, MAX_BREAKS, type Absence, type DayEntry, type MonthData, type Settings } from './lib/types'
@@ -60,15 +61,20 @@ export default function App() {
 
   const syncStrava = useCallback(async (silent = false) => {
     try {
-      if (!(await isConnected())) { if (!silent) setMsg('Connect Strava in Settings first'); return }
-      if (!silent) setMsg('Syncing Strava…')
-      const acts = await fetchMonthActivities(year, month)
+      const [strava, garmin] = await Promise.all([isConnected(), loadGarminKey()])
+      if (!strava && !garmin) { if (!silent) setMsg('Connect Strava or add a Garmin key in Settings first'); return }
+      if (!silent) setMsg('Syncing activities…')
+      const acts: StravaActivity[] = []
+      const errors: string[] = []
+      if (strava) try { acts.push(...await fetchMonthActivities(year, month)) } catch (e) { errors.push(`Strava: ${e instanceof Error ? e.message : e}`) }
+      if (garmin) try { acts.push(...await fetchGarminMonth(year, month)) } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
+      if (errors.length && !acts.length) throw new Error(errors.join('; '))
       const changes = applyStravaRules(acts, await loadMonth(year, month))
       const n = Object.keys(changes).length
       if (n) setData(prev => { const next = { ...prev, ...changes }; saveMonth(year, month, next); return next })
-      setMsg(silent ? '' : n ? `Strava: updated ${n} day(s)` : 'Strava: nothing new')
+      setMsg(silent ? '' : (n ? `Updated ${n} day(s)` : 'Nothing new') + (errors.length ? ` (${errors.join('; ')})` : ''))
     } catch (err) {
-      if (!silent) setMsg(`Strava sync failed: ${err instanceof Error ? err.message : String(err)}`)
+      if (!silent) setMsg(`Sync failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }, [year, month])
 
@@ -161,7 +167,7 @@ function MonthView({ year, month, data, onEdit, onSync }: {
 }) {
   const today = todayKey()
   return (<>
-    <button className={`${btn} mb-3 w-full bg-orange-500 text-white`} onClick={onSync}>Sync from Strava</button>
+    <button className={`${btn} mb-3 w-full bg-orange-500 text-white`} onClick={onSync}>Sync Strava / Garmin</button>
     <ul className="divide-y rounded-xl bg-white shadow">
       {Array.from({ length: daysInMonth(year, month) }, (_, i) => {
         const key = dateKey(year, month, i + 1)
@@ -243,7 +249,8 @@ function SettingsDialog({ settings, onSave, onClose }: { settings: Settings; onS
   const [sc, setSc] = useState<StravaConfig>({ clientId: '', clientSecret: '' })
   const [connected, setConnected] = useState(false)
   const [note, setNote] = useState('')
-  useEffect(() => { loadStravaConfig().then(setSc); isConnected().then(setConnected) }, [])
+  const [gKey, setGKey] = useState('')
+  useEffect(() => { loadStravaConfig().then(setSc); isConnected().then(setConnected); loadGarminKey().then(setGKey) }, [])
   async function connect() {
     try { await saveStravaConfig(sc); setNote('Opening Strava…'); await connectStrava(); setConnected(true); setNote('Connected.') }
     catch (e) { setNote(e instanceof Error ? e.message : String(e)) }
@@ -265,9 +272,14 @@ function SettingsDialog({ settings, onSave, onClose }: { settings: Settings; onS
           </div>
           {note && <div className="text-xs text-gray-700">{note}</div>}
         </div>
+        <div className="space-y-2 rounded-lg border border-sky-300 bg-sky-50 p-3">
+          <div className="text-sm font-semibold">Garmin Connect (Personal API key)</div>
+          <input className={input} placeholder="API key from connect.garmin.com" type="password" value={gKey} onChange={ev => setGKey(ev.target.value.trim())} />
+          <div className="text-xs text-gray-600">Create it at connect.garmin.com/app/settings/personalApiToken. Saved with the Save button.</div>
+        </div>
         <div className="flex gap-2">
           <button className={`${btn} flex-1 bg-gray-200`} onClick={onClose}>Cancel</button>
-          <button className={`${btn} flex-1 bg-slate-800 text-white`} onClick={() => onSave(s)}>Save</button>
+          <button className={`${btn} flex-1 bg-slate-800 text-white`} onClick={async () => { await saveGarminKey(gKey); clearGarminToken(); onSave(s) }}>Save</button>
         </div>
       </div>
     </Modal>
