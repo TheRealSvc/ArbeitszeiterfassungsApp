@@ -59,24 +59,30 @@ export default function App() {
     }
   }
 
+  /** Fetches the month's activities from every connected source. */
+  async function collect(y: number, m0: number) {
+    const [strava, garmin] = await Promise.all([isConnected(), loadGarminKey()])
+    const acts: StravaActivity[] = []
+    const errors: string[] = []
+    const info: string[] = []
+    if (strava) try {
+      const st = await fetchMonthActivities(y, m0)
+      acts.push(...st)
+      info.push(`Strava: ${st.length} activities`)
+    } catch (e) { errors.push(`Strava: ${e instanceof Error ? e.message : e}`) }
+    if (garmin) try {
+      const g = await fetchGarminMonth(y, m0)
+      acts.push(...g.acts)
+      info.push(`Garmin: ${g.total} activities, ${g.acts.length} cycling${g.total ? ` (types: ${g.types.join(', ')})` : ''}`)
+    } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
+    return { configured: strava || !!garmin, acts, errors, info }
+  }
+
   const syncStrava = useCallback(async (silent = false) => {
     try {
-      const [strava, garmin] = await Promise.all([isConnected(), loadGarminKey()])
-      if (!strava && !garmin) { if (!silent) setMsg('Connect Strava or add a Garmin key in Settings first'); return }
       if (!silent) setMsg('Syncing activities…')
-      const acts: StravaActivity[] = []
-      const errors: string[] = []
-      const info: string[] = []
-      if (strava) try {
-        const st = await fetchMonthActivities(year, month)
-        acts.push(...st)
-        info.push(`Strava: ${st.length} activities`)
-      } catch (e) { errors.push(`Strava: ${e instanceof Error ? e.message : e}`) }
-      if (garmin) try {
-        const g = await fetchGarminMonth(year, month)
-        acts.push(...g.acts)
-        info.push(`Garmin: ${g.total} activities, ${g.acts.length} cycling${g.total ? ` (types: ${g.types.join(', ')})` : ''}`)
-      } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
+      const { configured, acts, errors, info } = await collect(year, month)
+      if (!configured) { if (!silent) setMsg('Connect Strava or add a Garmin key in Settings first'); return }
       if (errors.length && !acts.length) throw new Error(errors.join('; '))
       const existingMonth = await loadMonth(year, month)
       const changes = applyStravaRules(acts, existingMonth)
@@ -88,6 +94,26 @@ export default function App() {
       if (!silent) setMsg(`Sync failed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }, [year, month])
+
+  /** Sync a single day: returns the entry with start/end filled in (empty fields only) and a note. */
+  async function syncDay(cur: DayEntry): Promise<{ entry: DayEntry; note: string }> {
+    try {
+      const [y, m] = cur.date.split('-').map(Number)
+      const { configured, acts, errors } = await collect(y, m - 1)
+      if (!configured) return { entry: cur, note: 'Connect Strava or add a Garmin key in Settings first' }
+      const dayActs = acts.filter(a => a.start_date_local.startsWith(cur.date))
+      const changes = applyStravaRules(dayActs, { [cur.date]: cur })
+      const entry = changes[cur.date] ?? cur
+      const lines = explainRides(dayActs, { [cur.date]: cur })
+      return {
+        entry,
+        note: [changes[cur.date] ? 'Filled from activities.' : 'Nothing to fill in.',
+          ...(lines.length ? lines : ['No cycling rides found on this day.']), ...errors].join('\n'),
+      }
+    } catch (err) {
+      return { entry: cur, note: `Sync failed: ${err instanceof Error ? err.message : String(err)}` }
+    }
+  }
 
   // Silent sync when the app opens / the month changes.
   useEffect(() => { void syncStrava(true) }, [syncStrava])
@@ -121,7 +147,7 @@ export default function App() {
       </footer>
 
       {editing && (
-        <DayEditor entry={data[editing] ?? emptyDay(editing)}
+        <DayEditor entry={data[editing] ?? emptyDay(editing)} onSync={syncDay}
           onSave={e => { update(editing, e); setEditing(null) }} onClose={() => setEditing(null)} />
       )}
       {showSettings && (
@@ -212,7 +238,12 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
   )
 }
 
-function DayEditor({ entry, onSave, onClose }: { entry: DayEntry; onSave: (e: DayEntry) => void; onClose: () => void }) {
+function DayEditor({ entry, onSave, onClose, onSync }: {
+  entry: DayEntry; onSave: (e: DayEntry) => void; onClose: () => void
+  onSync: (e: DayEntry) => Promise<{ entry: DayEntry; note: string }>
+}) {
+  const [syncNote, setSyncNote] = useState('')
+  const [syncing, setSyncing] = useState(false)
   const [e, setE] = useState<DayEntry>(() => ({ ...entry, breaks: entry.breaks.map(b => ({ ...b })) }))
   const setBreak = (i: number, k: 'start' | 'end', v: string) =>
     setE(p => { const b = p.breaks.map(x => ({ ...x })); b[i][k] = v; return { ...p, breaks: b } })
@@ -244,6 +275,12 @@ function DayEditor({ entry, onSave, onClose }: { entry: DayEntry; onSave: (e: Da
           Home office (no Strava for this day)</label>
         <label className="block text-sm">Comment
           <input className={input} value={e.comment} onChange={ev => setE({ ...e, comment: ev.target.value })} /></label>
+        <button className={`${btn} w-full bg-orange-500 text-white`} disabled={syncing} onClick={async () => {
+          setSyncing(true); setSyncNote('Syncing…')
+          const r = await onSync(e)
+          setE(r.entry); setSyncNote(r.note); setSyncing(false)
+        }}>Fill from Strava / Garmin</button>
+        {syncNote && <div className="whitespace-pre-line rounded bg-amber-100 p-2 text-xs">{syncNote}</div>}
         <div className="text-sm text-gray-600">Net: {net !== null ? `${fmtHM(net)} h` : '–'}</div>
         <div className="flex gap-2">
           <button className={`${btn} flex-1 bg-gray-200`} onClick={onClose}>Cancel</button>
