@@ -64,7 +64,9 @@ export function toRuleActivities(list: GarminActivity[]): StravaActivity[] {
   return out
 }
 
-export async function fetchGarminMonth(year: number, month0: number): Promise<StravaActivity[]> {
+export interface GarminResult { acts: StravaActivity[]; total: number; types: string[] }
+
+export async function fetchGarminMonth(year: number, month0: number): Promise<GarminResult> {
   const token = await bearer()
   const prev = new Date(Date.UTC(year, month0, 0)), next = new Date(Date.UTC(year, month0 + 1, 1))
   const startDate = dateKey(prev.getUTCFullYear(), prev.getUTCMonth(), prev.getUTCDate())
@@ -78,9 +80,12 @@ export async function fetchGarminMonth(year: number, month0: number): Promise<St
     })
     if (r.status === 401) clearGarminToken()
     if (r.status !== 200) throw new Error(`Garmin API error ${r.status}`)
-    const items = (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) as GarminActivity[]
+    const body = typeof r.data === 'string' ? JSON.parse(r.data) : r.data
+    const items = (Array.isArray(body) ? body : Object.values(body ?? {}).find(Array.isArray)) as GarminActivity[] | undefined
+    if (!items) throw new Error(`unexpected response (${Object.keys(body ?? {}).join(',') || typeof body})`)
     all.push(...items)
     if (items.length < 100) break
   }
-  return toRuleActivities(all)
+  const types = [...new Set(all.map(a => a.activityType?.typeKey ?? '?'))]
+  return { acts: toRuleActivities(all), total: all.length, types }
 }

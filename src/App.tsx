@@ -66,13 +66,22 @@ export default function App() {
       if (!silent) setMsg('Syncing activities…')
       const acts: StravaActivity[] = []
       const errors: string[] = []
-      if (strava) try { acts.push(...await fetchMonthActivities(year, month)) } catch (e) { errors.push(`Strava: ${e instanceof Error ? e.message : e}`) }
-      if (garmin) try { acts.push(...await fetchGarminMonth(year, month)) } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
+      const info: string[] = []
+      if (strava) try {
+        const st = await fetchMonthActivities(year, month)
+        acts.push(...st)
+        info.push(`Strava: ${st.length} activities`)
+      } catch (e) { errors.push(`Strava: ${e instanceof Error ? e.message : e}`) }
+      if (garmin) try {
+        const g = await fetchGarminMonth(year, month)
+        acts.push(...g.acts)
+        info.push(`Garmin: ${g.total} activities, ${g.acts.length} cycling${g.total ? ` (types: ${g.types.join(', ')})` : ''}`)
+      } catch (e) { errors.push(`Garmin: ${e instanceof Error ? e.message : e}`) }
       if (errors.length && !acts.length) throw new Error(errors.join('; '))
       const changes = applyStravaRules(acts, await loadMonth(year, month))
       const n = Object.keys(changes).length
       if (n) setData(prev => { const next = { ...prev, ...changes }; saveMonth(year, month, next); return next })
-      setMsg(silent ? '' : (n ? `Updated ${n} day(s)` : 'Nothing new') + (errors.length ? ` (${errors.join('; ')})` : ''))
+      setMsg(silent ? '' : [n ? `Updated ${n} day(s)` : 'Nothing new', ...info, ...errors].join(' | '))
     } catch (err) {
       if (!silent) setMsg(`Sync failed: ${err instanceof Error ? err.message : String(err)}`)
     }
